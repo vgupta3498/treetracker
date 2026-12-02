@@ -134,10 +134,12 @@ export async function tapRightArrow(): Promise<void> {
   // 0.855h, but the language/credential screens draw a full-height content layer
   // that intercepts a tap there; the arrow only receives taps a little lower, at
   // ~0.82w x 0.88h (886,2059 on 1080x2340), pinned by a coordinate sweep in CI.
-  // Tap there and retry until the screen actually changes.
+  // On the API 34 Pixel 6 emulator, the arrow is lower on the screen.
   const before = await safeSource();
   const changed = async () => (await safeSource()) !== before;
-  await tapFractionUntil(0.82, 0.88, changed, "tapRightArrow");
+  if (await tapFractionUntil(0.82, 0.88, changed, "tapRightArrow")) return;
+  if (await tapFractionUntil(0.82, 0.92, changed, "tapRightArrow")) return;
+  throw new Error("Tapping the forward arrow did not change the screen");
 }
 
 // Accept the Privacy Policy dialog. Its confirm control is an ApprovalButton
@@ -273,6 +275,8 @@ export async function launchFresh(): Promise<void> {
       altitude: 0,
     });
   } catch { /* best-effort, emulator may already have a location */ }
+  // API 34 can still be removing the previous task after clearing app data.
+  await browser.pause(2000);
   await browser.activateApp(APP_PACKAGE);
   await browser.pause(1500);
   // dismiss any system dialogs that appear on fresh launch
@@ -401,7 +405,11 @@ export async function ensureOnDashboard(): Promise<void> {
     const beforeCapture = await safeSource();
     const captured = async () =>
       (await isVisible("UPLOAD")) || (await safeSource()) !== beforeCapture;
-    await tapFractionUntil(0.5, 0.88, captured, "takeSelfie");
+    if (!(await tapFractionUntil(0.5, 0.88, captured, "takeSelfie"))) {
+      if (!(await tapFractionUntil(0.5, 0.92, captured, "takeSelfie"))) {
+        throw new Error("Tapping the selfie shutter did not open photo review");
+      }
+    }
     await browser.pause(1500);
   }
 
@@ -410,7 +418,9 @@ export async function ensureOnDashboard(): Promise<void> {
   // approval (right) button sits at ~0.6w x 0.9h. Retry until the dashboard shows.
   if (!(await isVisible("UPLOAD"))) {
     const onDashboard = async () => await isVisible("UPLOAD");
-    await tapFractionUntil(0.6, 0.9, onDashboard, "approveSelfie");
+    if (!(await tapFractionUntil(0.6, 0.9, onDashboard, "approveSelfie"))) {
+      await tapFractionUntil(0.6, 0.93, onDashboard, "approveSelfie");
+    }
   }
 
   await waitForVisible("UPLOAD", 30000);
